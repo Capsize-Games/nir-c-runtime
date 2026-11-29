@@ -177,9 +177,8 @@ reference interpreter's semantics ever change.
 
 ## Minimal example
 
-Load a `graph_summary()`-shaped NIR JSON export and run it — every
-fallible call returns `0` and sets a caller-owned `error` message on
-failure:
+Load a `graph_summary()`-shaped NIR JSON export, schedule the graph, and
+run it with caller-owned workspace storage:
 
 ```c
 #include "nir_c_runtime/graph.h"
@@ -187,27 +186,38 @@ failure:
 #include "nir_c_runtime/runtime.h"
 #include "nir_c_runtime/tensor.h"
 
-char *error = NULL;
-json_value_t *json = json_parse(text, &error);      /* graph JSON */
-nir_graph_t graph = {0};
-nir_graph_load(json, &graph, &error);               /* named error for unknown kinds */
-
-nir_runtime_t rt;
-if (nir_runtime_init(&rt, &graph, &error)) {        /* schedule once */
-    nir_tensor_t frames = nir_tensor_alloc(shape, ndim);
-    nir_tensor_t readout = {0};
-    if (nir_runtime_run(&rt, &frames, num_steps, &readout, &error))
-        ; /* time-averaged Output in readout.data[0..readout.size) */
-    nir_tensor_free(&readout);
+int run_graph(const char *text, const nir_tensor_t *frames, size_t steps,
+              nir_runtime_workspace_t *ws, nir_tensor_t *readout,
+              char **error) {
+    nir_graph_t graph = {0};
+    nir_runtime_t rt = {0};
+    json_value_t *json = json_parse(text, error);
+    int ok = json != NULL && nir_graph_load(json, &graph, error)
+             && nir_runtime_init(&rt, &graph, error);
+    if (ok) {
+        nir_runtime_workspace_reset(ws);
+        ok = nir_runtime_run_workspace(&rt, frames, steps, ws, readout, error);
+    }
     nir_runtime_free(&rt);
+    nir_graph_free(&graph);
+    json_free(json);
+    return ok;
 }
-nir_graph_free(&graph);
-json_free(json);
 ```
 
-The full version with file IO and error branches is
-[docs/usage.md](docs/usage.md), including a header/API map; the worked
-training program is [examples/mnist_train.c](examples/mnist_train.c).
+Before calling this helper, supply `steps` input tensors and bind the
+workspace and readout tensors with `nir_tensor_bind`. Size the node arrays
+and each buffer for the loaded graph, including synaptic state for CubaLIF.
+See [the workspace test](tests/test_workspace.c) for a complete buffer setup.
+The helper returns `1` on success (the time-averaged output is in `readout`)
+or `0` on failure; initialize `char *error = NULL` and free the error message
+after reporting it. Graph loading and scheduling may allocate; the successful
+workspace run itself does not. For repeated inference, retain the loaded
+graph and runtime rather than loading them for each call.
+
+For the allocating convenience API and a header/API map, see
+[docs/usage.md](docs/usage.md); see [examples/](examples/) for the worked
+training program.
 
 ## Related projects
 
