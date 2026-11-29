@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- README inference example now checks setup and execution errors and uses
+  the caller-owned workspace API, with links to buffer setup and examples.
+
 ## [0.8.1] - 2026-11-29
 
 ### Added
