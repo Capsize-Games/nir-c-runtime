@@ -7,8 +7,8 @@ released line and `master`; older `0.x` releases are not maintained.
 
 | Version | Supported |
 |---|---|
-| `0.7.x` (current) | ✅ |
-| `< 0.7.0` | ❌ |
+| `0.8.x` (current) | ✅ |
+| `< 0.8.0` | ❌ |
 
 ## Reporting a vulnerability
 
