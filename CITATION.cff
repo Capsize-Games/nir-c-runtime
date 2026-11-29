@@ -15,7 +15,7 @@ type: software
 authors:
   - name: "Capsize LLC"
     email: contact@capsizegames.com
-repository-code: "https://github.com/capsize-games/nir-c-runtime"
+repository-code: "https://github.com/Capsize-Games/nir-c-runtime"
 license: BSD-3-Clause
 keywords:
   - spiking neural networks

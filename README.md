@@ -5,10 +5,11 @@
 [![License: BSD-3-Clause](https://img.shields.io/badge/License-BSD_3--Clause-blue.svg)](LICENSE)
 [![C Standard: C11](https://img.shields.io/badge/C-C11-00599C.svg)](CMakeLists.txt)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](https://github.com/Capsize-Games/nir-c-runtime/pulls)
+[![CI](https://github.com/Capsize-Games/nir-c-runtime/actions/workflows/ci.yml/badge.svg)](https://github.com/Capsize-Games/nir-c-runtime/actions/workflows/ci.yml)
 
 A minimal C runtime for executing [NIR](https://github.com/neuromorphs/NIR)
 (Neuromorphic Intermediate Representation) graphs — specifically, graphs
-exported by [spikeforge](https://github.com/capsize-games/spikeforge) — on
+exported by [spikeforge](https://github.com/Capsize-Games/spikeforge) — on
 embedded and edge targets where a Python/PyTorch runtime isn't an option.
 
 ## Why this exists
@@ -174,13 +175,67 @@ with `tools/export_fixture.py` (requires spikeforge on the Python path,
 e.g. a lunar-snn-style venv with `spikeforge[nir]` installed) if the
 reference interpreter's semantics ever change.
 
+## Minimal example
+
+Load a `graph_summary()`-shaped NIR JSON export and run it — every
+fallible call returns `0` and sets a caller-owned `error` message on
+failure:
+
+```c
+#include "nir_c_runtime/graph.h"
+#include "nir_c_runtime/json.h"
+#include "nir_c_runtime/runtime.h"
+#include "nir_c_runtime/tensor.h"
+
+char *error = NULL;
+json_value_t *json = json_parse(text, &error);      /* graph JSON */
+nir_graph_t graph = {0};
+nir_graph_load(json, &graph, &error);               /* named error for unknown kinds */
+
+nir_runtime_t rt;
+if (nir_runtime_init(&rt, &graph, &error)) {        /* schedule once */
+    nir_tensor_t frames = nir_tensor_alloc(shape, ndim);
+    nir_tensor_t readout = {0};
+    if (nir_runtime_run(&rt, &frames, num_steps, &readout, &error))
+        ; /* time-averaged Output in readout.data[0..readout.size) */
+    nir_tensor_free(&readout);
+    nir_runtime_free(&rt);
+}
+nir_graph_free(&graph);
+json_free(json);
+```
+
+The full version with file IO and error branches is
+[docs/usage.md](docs/usage.md), including a header/API map; the worked
+training program is [examples/mnist_train.c](examples/mnist_train.c).
+
+## Related projects
+
+- [spikeforge](https://github.com/Capsize-Games/spikeforge) trains spiking
+  networks and exports the NIR graphs this runtime executes.
+- [spikeforge-targets](https://github.com/Capsize-Games/spikeforge-targets)
+  declares the quantization schemes whose int8/uint8 weights this runtime
+  dequantizes at graph load.
+- [NIR](https://github.com/neuromorphs/NIR) — the Neuromorphic Intermediate
+  Representation graph format both projects build on.
+
+## Community
+
+- Questions and discussion:
+  [Discord](https://capsizegames.com/discord).
+- Bug reports and feature ideas:
+  [open an issue](https://github.com/Capsize-Games/nir-c-runtime/issues) —
+  see [CONTRIBUTING.md](CONTRIBUTING.md) for setup and gates.
+- Security problems: private reporting only — see
+  [SECURITY.md](SECURITY.md).
+
 ## Citing
 
 If nir-c-runtime is useful in your research or deployment, please cite it —
 see [CITATION.cff](CITATION.cff) (GitHub renders a "Cite this repository"
 button from it automatically). To cite the spikeforge toolkit that trains
 and exports the models this runtime executes, see
-[spikeforge's own CITATION.cff](https://github.com/capsize-games/spikeforge/blob/main/CITATION.cff)
+[spikeforge's own CITATION.cff](https://github.com/Capsize-Games/spikeforge/blob/main/CITATION.cff)
 instead.
 
 ## License
