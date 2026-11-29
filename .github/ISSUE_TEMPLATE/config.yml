@@ -1,0 +1,14 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/Capsize-Games/nir-c-runtime/security/advisories/new
+    about: Please do not open a public issue for security problems. See SECURITY.md.
+  - name: Read the contributing guide
+    url: https://github.com/Capsize-Games/nir-c-runtime/blob/master/CONTRIBUTING.md
+    about: Setup, the warning gate, and the checks a change must pass.
+  - name: Chat with the community
+    url: https://capsizegames.com/discord
+    about: Questions and discussion on Discord.
+  - name: Train and export models with spikeforge
+    url: https://github.com/Capsize-Games/spikeforge
+    about: The Python toolkit that trains networks and exports the NIR graphs this runtime executes.

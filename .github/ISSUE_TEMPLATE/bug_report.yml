@@ -1,0 +1,67 @@
+name: Bug report
+description: Report a reproducible defect in nir-c-runtime
+title: "[Bug]: "
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for filing a bug. Please search existing issues first, and do
+        **not** report security problems here — see SECURITY.md.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: A clear description of the defect and what you expected.
+      placeholder: |
+        Observed: ...
+        Expected: ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: |
+        The exact command(s) or a minimal C snippet. For wrong numerics,
+        name the topology and the export/fixture used.
+      render: bash
+    validations:
+      required: true
+
+  - type: textarea
+    id: output
+    attributes:
+      label: Relevant output
+      description: Paste the error message or numeric diff. If it is large, trim to the point of failure.
+      render: text
+    validations:
+      required: false
+
+  - type: input
+    id: version
+    attributes:
+      label: Version / commit
+      description: The release tag (e.g. v0.7.0) or the git commit.
+    validations:
+      required: true
+
+  - type: input
+    id: toolchain
+    attributes:
+      label: Compiler and OS
+      placeholder: "gcc 13 on Ubuntu 24.04 / clang 18 on macOS 15"
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Pre-flight checks
+      options:
+        - label: I have searched existing issues for this bug.
+          required: true
+        - label: I have run `just ci` on the current `master`.
+          required: false
