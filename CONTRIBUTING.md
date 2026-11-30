@@ -47,7 +47,9 @@ never invoke Python — CI even re-runs the training example with no
 ## The gates a change must pass
 
 CMake compiles with `-Wall -Wextra -Werror`: warnings are errors.
-Run the same checks CI runs before opening a pull request:
+CI and release automation enforces the gates — do not block changes,
+PRs, commits, or pushes on local state. Run the checks, record the
+results, and keep working:
 
 ```sh
 just ci       # setup + warning-gated build + tests
