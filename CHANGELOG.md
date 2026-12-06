@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-06
+
 ### Added
 
 - Windows CI coverage: a `windows-latest` (MSVC) `windows` job in
@@ -24,6 +26,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   checkouts never corrupt them; test temp files honor
   `$TEMP`/`$TMP` via a shared `test_temp_dir()` helper
   ([#59](https://github.com/Capsize-Games/nir-c-runtime/issues/59)).
+- README minimal example: route the snippet through the caller-owned
+  workspace API (`nir_runtime_run_workspace`) with checked returns,
+  matching `include/` headers; corrects the `0.8.1` entry which
+  described a snippet that did not match the API
+  ([#58](https://github.com/Capsize-Games/nir-c-runtime/issues/58)).
 
 ## [0.8.1] - 2026-11-29
 
