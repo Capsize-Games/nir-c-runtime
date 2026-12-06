@@ -170,6 +170,9 @@ cmake --build build
 cd build && ctest --output-on-failure
 ```
 
+CI runs the same build-and-test on Ubuntu (Debug/Release, plus an
+AddressSanitizer/UBSan pass) and on Windows with MSVC (Debug/Release).
+
 `tests/fixtures/` is committed (small, hand-inspectable); regenerate it
 with `tools/export_fixture.py` (requires spikeforge on the Python path,
 e.g. a lunar-snn-style venv with `spikeforge[nir]` installed) if the

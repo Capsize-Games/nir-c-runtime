@@ -52,3 +52,35 @@ jobs:
         run: cmake --build build-asan --parallel
       - name: Test
         run: ctest --test-dir build-asan --output-on-failure
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        build-type: [Debug, Release]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Configure (MSVC)
+        run: >
+          cmake -S . -B build
+          -DCMAKE_BUILD_TYPE=${{ matrix.build-type }}
+      - name: Build
+        run: cmake --build build --config ${{ matrix.build-type }} --parallel
+      - name: Test
+        run: ctest --test-dir build -C ${{ matrix.build-type }} --output-on-failure
+      - name: Train with no Python on PATH
+        # Same proof as the Linux job: the training example is a pure C
+        # binary, so it runs with only the Windows system directory on
+        # PATH (no Python resolvable; System32 stays so the UCRT loads).
+        run: >
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot";
+          .\build\examples\${{ matrix.build-type }}\mnist_train.exe
+          examples\mnist_tiny_graph.json
+          tests\fixtures\mnist_tiny_images.idx
+          tests\fixtures\mnist_tiny_labels.idx
+          $env:RUNNER_TEMP\mnist_nopython_checkpoint.json 2

@@ -8,6 +8,22 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+/* Writable scratch directory: $TMPDIR on POSIX, $TEMP/$TMP on
+ * Windows (TMPDIR is unset there, and /tmp does not exist). */
+static inline const char *test_temp_dir(void) {
+    const char *tmp = getenv("TMPDIR");
+    if (tmp == NULL) {
+        tmp = getenv("TEMP");
+    }
+    if (tmp == NULL) {
+        tmp = getenv("TMP");
+    }
+    if (tmp == NULL) {
+        tmp = "/tmp";
+    }
+    return tmp;
+}
+
 #define CHECK(cond) \
     do { \
         if (!(cond)) { \

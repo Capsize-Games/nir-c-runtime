@@ -8,7 +8,19 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Debug)
 endif()
 
-add_compile_options(-Wall -Wextra -Werror)
+if(MSVC)
+  # MSVC warning set mirroring the -Wall -Wextra -Werror gate above:
+  # level 3 warnings (narrowing conversions, etc.) are errors. The
+  # C4996 deprecation notices for plain ISO C file/string calls
+  # (fopen, sprintf, strcpy) are silenced project-wide instead: the
+  # code is portable C11 and the _s-suffixed replacements are
+  # MSVC-only, so switching would trade standard calls for
+  # platform ifdefs with no behavior gain.
+  add_compile_options(/W3 /WX)
+  add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
+else()
+  add_compile_options(-Wall -Wextra -Werror)
+endif()
 
 add_library(nir_c_runtime
   src/json.c
@@ -32,7 +44,11 @@ add_library(nir_c_runtime
   src/driver_loop.c
 )
 target_include_directories(nir_c_runtime PUBLIC include)
-target_link_libraries(nir_c_runtime PUBLIC m)
+# libm is a separate library on POSIX toolchains but part of the
+# MSVC CRT; linking `m` by name fails the Windows configure.
+if(NOT MSVC)
+  target_link_libraries(nir_c_runtime PUBLIC m)
+endif()
 
 enable_testing()
 add_subdirectory(tests)

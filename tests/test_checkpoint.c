@@ -235,9 +235,8 @@ static void check_opt_sgd_resume(void) {
     CHECK(memcmp(r2b.velocity, a_vb, b2n * sizeof(float)) == 0);
 
     /* File round-trip carries the same optimizer state. */
-    const char *tmp = getenv("TMPDIR");
     char path[512];
-    sprintf(path, "%s/nir-opt-test.json", tmp != NULL ? tmp : "/tmp");
+    sprintf(path, "%s/nir-opt-test.json", test_temp_dir());
     nir_graph_t c = load_fixture("fixtures/lif_linear_graph.json");
     nir_sgd_t f1w;
     nir_sgd_t f2w;
@@ -826,11 +825,10 @@ int main(void) {
     CHECK(nir_graph_get_weights(&graph, "fc2", &w, &wn, &b, &bn));
     CHECK(memcmp(w, fc1_before, wn * sizeof(float)) == 0);
 
-    /* File round-trip through TMPDIR (never the source tree). */
-    const char *tmp = getenv("TMPDIR");
+    /* File round-trip through the temp dir (never the source tree). */
     char path[512];
     sprintf(path, "%s/nir-checkpoint-test.json",
-        tmp != NULL ? tmp : "/tmp");
+        test_temp_dir());
     CHECK(nir_checkpoint_save(path, &graph, &meta, &error));
     CHECK(error == NULL);
     CHECK(nir_graph_set_weights(&graph, "fc2", zeros, wn, zeros, bn,

@@ -8,11 +8,7 @@
 static void write_temp(
     const char *name, const unsigned char *bytes, size_t n, char *path
 ) {
-    const char *tmp = getenv("TMPDIR");
-    if (tmp == NULL) {
-        tmp = "/tmp";
-    }
-    sprintf(path, "%s/nir-data-test-%s", tmp, name);
+    sprintf(path, "%s/nir-data-test-%s", test_temp_dir(), name);
     FILE *f = fopen(path, "wb");
     CHECK(f != NULL);
     CHECK(fwrite(bytes, 1, n, f) == n);
