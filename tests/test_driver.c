@@ -64,11 +64,7 @@ static void load_tiny(
 }
 
 static void temp_path(const char *name, char *out) {
-    const char *tmp = getenv("TMPDIR");
-    if (tmp == NULL) {
-        tmp = "/tmp";
-    }
-    sprintf(out, "%s/nir-driver-test-%s", tmp, name);
+    sprintf(out, "%s/nir-driver-test-%s", test_temp_dir(), name);
 }
 
 static void test_train_decreases(void) {

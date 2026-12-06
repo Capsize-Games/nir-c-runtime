@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Windows CI coverage: a `windows-latest` (MSVC) `windows` job in
+  `.github/workflows/ci.yml` runs the same cmake/ctest suite in
+  Debug and Release, plus the no-Python training proof; `README.md`
+  Building section notes the Windows coverage
+  ([#59](https://github.com/Capsize-Games/nir-c-runtime/issues/59)).
+
+### Fixed
+
+- MSVC-portable build: `CMakeLists.txt` uses `/W3 /WX` with
+  `_CRT_SECURE_NO_WARNINGS` under MSVC (instead of GCC-only
+  `-Wall -Wextra -Werror`) and links `libm` only off-MSVC; binary
+  IDX fixtures are marked `binary` in `.gitattributes` so Windows
+  checkouts never corrupt them; test temp files honor
+  `$TEMP`/`$TMP` via a shared `test_temp_dir()` helper
+  ([#59](https://github.com/Capsize-Games/nir-c-runtime/issues/59)).
+
 ## [0.8.1] - 2026-11-29
 
 ### Added
