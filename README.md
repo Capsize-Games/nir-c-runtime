@@ -177,9 +177,10 @@ reference interpreter's semantics ever change.
 
 ## Minimal example
 
-Load a `graph_summary()`-shaped NIR JSON export and run it — every
-fallible call returns `0` and sets a caller-owned `error` message on
-failure:
+Load a `graph_summary()`-shaped NIR JSON export and run it through the
+caller-owned workspace API — every fallible call returns `0` and sets a
+caller-owned `error` message on failure (including a named "unsupported
+node kind" error for graph kinds this runtime does not implement):
 
 ```c
 #include "nir_c_runtime/graph.h"
@@ -190,16 +191,15 @@ failure:
 char *error = NULL;
 json_value_t *json = json_parse(text, &error);      /* graph JSON */
 nir_graph_t graph = {0};
-nir_graph_load(json, &graph, &error);               /* named error for unknown kinds */
-
-nir_runtime_t rt;
-if (nir_runtime_init(&rt, &graph, &error)) {        /* schedule once */
-    nir_tensor_t frames = nir_tensor_alloc(shape, ndim);
-    nir_tensor_t readout = {0};
-    if (nir_runtime_run(&rt, &frames, num_steps, &readout, &error))
-        ; /* time-averaged Output in readout.data[0..readout.size) */
-    nir_tensor_free(&readout);
-    nir_runtime_free(&rt);
+if (json != NULL && nir_graph_load(json, &graph, &error)) {
+    nir_runtime_t rt;
+    if (nir_runtime_init(&rt, &graph, &error)) {    /* schedule once */
+        /* ... bind caller-owned storage into `ws` (see runtime.h) ... */
+        if (nir_runtime_run_workspace(&rt, frames, num_steps, &ws, &out, &error)) {
+            /* time-averaged Output in out.data[0..out.size) */
+        }
+        nir_runtime_free(&rt);
+    }
 }
 nir_graph_free(&graph);
 json_free(json);
