@@ -7,8 +7,8 @@ released line and `master`; older `0.x` releases are not maintained.
 
 | Version | Supported |
 |---|---|
-| `0.8.x` (current) | ✅ |
-| `< 0.8.0` | ❌ |
+| `0.8.x` (current) | Yes |
+| `< 0.8.0` | No |
 
 ## Reporting a vulnerability
 
@@ -48,6 +48,7 @@ we care most about include, but are not limited to:
   training-math paths reachable from those inputs,
 - secret or credential exposure in the repository.
 
-The documented MVP boundaries — no SIMD yet, no dynamic-allocation-free
-guarantee outside the workspace API, no specific MCU port — are listed in
-the README Scope section and are **not** vulnerabilities in themselves.
+The documented scope boundaries (no SIMD yet, no allocation-free guarantee
+outside `nir_runtime_run_workspace` and `fixed_event.h`, and no
+board-specific MCU port) are listed in [README.md](README.md#scope) and are
+**not** vulnerabilities in themselves.

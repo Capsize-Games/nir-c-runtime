@@ -7,117 +7,140 @@
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](https://github.com/Capsize-Games/nir-c-runtime/pulls)
 [![CI](https://github.com/Capsize-Games/nir-c-runtime/actions/workflows/ci.yml/badge.svg)](https://github.com/Capsize-Games/nir-c-runtime/actions/workflows/ci.yml)
 
-A minimal C runtime for executing [NIR](https://github.com/neuromorphs/NIR)
-(Neuromorphic Intermediate Representation) graphs — specifically, graphs
-exported by [spikeforge](https://github.com/Capsize-Games/spikeforge) — on
-embedded and edge targets where a Python/PyTorch runtime isn't an option.
+A portable C11 runtime for executing [NIR](https://github.com/neuromorphs/NIR)
+(Neuromorphic Intermediate Representation) graphs exported by
+[spikeforge](https://github.com/Capsize-Games/spikeforge) on embedded and edge
+targets where Python and PyTorch are not available. It also includes C-side
+training support (BPTT, optimizers, spike encoders, IDX loading, and versioned
+checkpoints) with no Python dependency at train or inference time.
 
 ## Why this exists
 
-Spikeforge trains and exports spiking neural networks in Python, and can
-export a trained topology to NIR. NIR is a portable graph format, but
-nothing in the spikeforge ecosystem runs that graph without Python and
-PyTorch. This project is the missing piece: a small, dependency-light C
-implementation that loads a NIR-exported graph and its weights and runs
-inference — the kind of thing a government or embedded-systems
-buyer actually wants to see (C, not Python, on the target hardware), per
-[MISRA-C](https://www.misra.org.uk/)/DO-178C-adjacent embedded conventions.
+Spikeforge trains spiking neural networks in Python and exports trained
+topologies to NIR. NIR is a portable graph format, but running exported models
+on target hardware requires a C runtime rather than Python and PyTorch. This
+library loads NIR graph exports and weights in dependency-light C11, aligned
+with [MISRA-C](https://www.misra.org.uk/) and DO-178C-adjacent embedded
+conventions.
 
-This is deliberately a separate repository from any project-specific
-research (dust-robust lunar vision, etc.) — this runtime is generic to any
-NIR-exported spikeforge model, not tied to one use case.
+This repository is separate from application-specific projects (such as lunar
+vision). The runtime is generic to any NIR-exported spikeforge model.
 
 ## Status
 
-Working MVP. Loads a `graph_summary()`-shaped NIR JSON export and runs
-inference for `Input`, `Conv2d`, `Conv1d`, `Affine`, `Linear`, `Flatten`,
-`AvgPool2d`, `SumPool2d`, `LI`, `LIF`, `IF`, `CubaLIF`, `Threshold`, `Scale`,
-`Delay`, `ReLU`, and `Output`. Any other kind fails graph load with a named
-"unsupported node kind" error rather than being silently misinterpreted.
+Pre-1.0 (`0.8.x`). Loads `graph_summary()`-shaped NIR JSON exports and runs
+inference and BPTT training for 17 node kinds: `Input`, `Output`, `Conv2d`,
+`Conv1d`, `Affine`, `Linear`, `Flatten`, `AvgPool2d`, `SumPool2d`, `LI`, `LIF`,
+`IF`, `CubaLIF`, `Threshold`, `Scale`, `Delay`, and `ReLU`. Any other kind
+fails graph load with an explicit `unsupported node kind: <name>` error rather
+than being silently reinterpreted.
 
-**Validated, not just "it runs":** `tests/test_conv_net.c` and
-`tests/test_neuron_kinds.c` check small topologies against spikeforge's own
-reference `NirInterpreter` output (`tools/export_fixture.py` produces both
-from one run) — **bit-exact matches** with the Python reference
-interpreter (max abs diff `0.0` on every committed fixture, through both
-the allocating and the workspace runtimes). The `conv_net` topology was
-also checked by hand against a real trained 128×128, 2-channel, 11-class
-checkpoint (not committed here) with the same bit-exact result. Every test
-executable also passes clean under AddressSanitizer + UBSan.
-
-LIF graphs default to NIR's hard reset: a spike stores `v_reset`. The graph
+`LIF` nodes default to NIR's hard reset (storing `v_reset` on spike). The graph
 loader also accepts the explicit runtime extension `reset_mode: "subtractive"`,
 which stores `membrane - v_threshold` immediately after a spike. BPTT uses the
-surrogate derivative through both the spike and this subtractive reset; hard
-reset keeps its existing zero-gradient reset branch. Graph-summary export
-preserves the subtractive mode.
+configured surrogate derivative through both the spike and this subtractive
+reset; hard reset keeps a zero-gradient reset branch. `nir_graph_export_summary`
+preserves `reset_mode: "subtractive"`.
 
-**Known limitation:** convolution uses portable 4×4 output tiles but is not
-yet SIMD-vectorized. On the 128×128 real-model check above it took ~148ms for
-16 timesteps versus PyTorch's ~20ms on the same machine — expected for a
-correctness-first MVP, not yet tuned, and the real target hardware for this
-runtime (an MCU with no PyTorch alternative at all) makes a different
-comparison than "faster than a desktop GPU build" anyway. SIMD and
-target-specific kernels remain future optimization work.
+Reference validation: `tests/test_conv_net.c` and `tests/test_neuron_kinds.c`
+compare committed fixtures against spikeforge's reference `NirInterpreter`
+output (`tools/export_fixture.py` generates each graph and reference readout in
+one run). `tests/test_neuron_kinds.c` runs `lif_linear`, `cuba_conv`, and
+`if_net` through both the allocating runtime (`nir_runtime_run`) and the
+caller-owned workspace runtime (`nir_runtime_run_workspace`), matching the
+Python reference with max abs diff `0.0`. `tests/test_conv_net.c` validates the
+`conv_net` fixture, and the same topology was also checked manually against a
+trained 128×128, 2-channel, 11-class checkpoint (not committed here) with exact
+agreement. The test suite passes under AddressSanitizer and
+UndefinedBehaviorSanitizer in CI.
 
 ## Scope
 
-- [x] Parse a NIR JSON graph export for the node kinds above.
-- [x] Load full-precision (float32) weights from the export.
-- [x] Run a fixed-timestep forward pass, validated against spikeforge's own
-      reference NIR interpreter.
-- [x] Load int8/uint8-quantized weights (matching spikeforge_targets'
-      declared quantization schemes); values are dequantized at graph load.
-- [ ] No dynamic allocation after initialization / freestanding-C11
-      compatibility for a real MCU target — the current implementation
-      allocates a fresh tensor per node per step via malloc/calloc, which
-      is fine for validation but not yet appropriate for a hard-realtime
-      or freestanding embedded target.
-- [x] Caller-owned workspace execution for fixed-shape graph inference via
-      `nir_runtime_run_workspace`; the legacy convenience API above remains
-      allocation-based.
-- [x] Blocked conv2d with portable 4×4 output tiles (see the timing note
-      above); SIMD kernels remain target-specific future work.
-- [x] Allocation-free fixed-point event-module ABI for bounded, single-output
-      temporal detectors (`fixed_event.h`), deterministic guard-state/action
-      helpers, and an 8,192-row exhaustive C/Curlee truth-table fingerprint.
-- [x] C-side training math (`train.h`): named surrogate gradients
-      (fast_sigmoid/atan, no silent default) with Threshold/LI/Affine/Linear
-      backward ops, softmax cross-entropy, SGD/Adam optimizers over raw
-      weight buffers, and a local STDP rule with a graph-bound adapter
-      (`stdp_graph.h`) that trains a loaded Affine/Linear node's weights
-      from recorded pre/post spikes.
-- [x] C-side training IO: seeded RNG (`rng.h`), rate/latency/delta
-      spike encoders (`encode.h`), IDX MNIST dataset loading (`data.h`),
-      and versioned checkpoint save/load with weight accessors and
-      summary export (`checkpoint.h`), all covered by C tests.
-- [x] Backward ops for spatial/linear nodes (Conv2d, Conv1d, Flatten,
-      AvgPool2d, SumPool2d, Scale) and spiking neurons (LIF/IF/CubaLIF
-      with surrogate through the spike output, zero through the
-      hard-reset branch), plus ReLU with zero derivative at and below zero.
-- [x] Graph-level BPTT tape (`tape.h`): retains per-step activations
-      and neuron state, backpropagates through Delay/LI recurrence,
-      matches `nir_runtime_run` bit for bit, and finite-difference
-      verifies smooth topologies including dense layers separated by ReLU.
-- [x] Mini-batch training (`minibatch.h`): mean loss/gradient
-      reduction over a batch-1 loop (no batch axis on the tensor
-      ABI) plus seeded Fisher-Yates epoch shuffling.
-- [x] Optimizer-state checkpoints: v2 `optimizers` section persists
-      SGD velocity and Adam m/v/step per node for bit-identical
-      resume; v1 files still load.
-- [x] Weight initializers (`init.h`: Xavier/He/uniform from
-      `nir_rng_t`), LR schedules (`schedule.h`: step/cosine/
-      exponential mirroring torch), and extra losses (`loss.h`:
-      MSE plus spike-count cross-entropy).
-- [x] End-to-end C training driver (`driver.h`) plus a worked MNIST
-      example (`examples/mnist_train`): loads IDX, encodes, runs
-      the tape, steps SGD/Adam per batch, saves optimizer
-      checkpoints — zero Python at train time (see Training).
+### Current capabilities
+
+- **Graph loading and weights (`json.h`, `graph.h`):** Parses
+  `graph_summary()`-shaped NIR JSON exports for the 17 node kinds listed above.
+  Loads full-precision float32 arrays or
+  [spikeforge-targets](https://github.com/Capsize-Games/spikeforge-targets)
+  per-tensor `int8`/`uint8` quantized envelopes (`data`, `dtype`, `scale`,
+  `zero_point`), dequantized to float32 at graph load.
+- **Graph inference (`runtime.h`, `ops.h`, `tensor.h`):** Computes a
+  Delay-breaking topological schedule once in `nir_runtime_init` and runs
+  fixed-timestep inference via two APIs:
+  - `nir_runtime_run_workspace`: fixed-shape execution over caller-owned
+    buffers bound with `nir_tensor_bind`, with no heap allocation or
+    deallocation on the successful path and reusable state resettable with
+    `nir_runtime_workspace_reset`.
+  - `nir_runtime_run`: convenience API that allocates per-node intermediate
+    tensors on each step.
+  - `Conv2d` uses blocked execution with portable 4×4 output tiles.
+- **Fixed-point event ABI (`fixed_event.h`):** Allocation-free, integer-only
+  leaky-integrate detector (`nir_fixed_event_step`) and deterministic guard
+  state/action helpers (`nir_fixed_guard_next`, `nir_fixed_guard_action`),
+  verified by an 8,192-row exhaustive truth-table check
+  (`tests/test_fixed_event.c`).
+- **C-side training math and BPTT (`train.h`, `ops.h`, `tape.h`, `minibatch.h`,
+  `loss.h`, `init.h`, `schedule.h`, `stdp_graph.h`):**
+  - Named surrogate gradients (`fast_sigmoid` and `atan`, with no silent
+    default) and backward ops for `Conv2d`, `Conv1d`, `Affine`, `Linear`,
+    `Flatten`, `AvgPool2d`, `SumPool2d`, `Scale`, `Threshold`, `ReLU`, `LI`,
+    `LIF`, `IF`, and `CubaLIF`.
+  - Graph-level BPTT tape (`tape.h`) retaining per-step activations and neuron
+    state, unrolling `Delay` and neuron recurrence, matching `nir_runtime_run`
+    bit for bit, and finite-difference verified on smooth topologies including
+    dense layers separated by `ReLU`.
+  - SGD (with optional momentum and L2 weight decay) and Adam optimizers,
+    softmax cross-entropy, MSE, and spike-count cross-entropy losses,
+    step/cosine/exponential LR schedules mirroring PyTorch, and
+    uniform/Xavier/He weight initializers.
+  - Mini-batch mean loss/gradient reduction over a batch-1 loop with seeded
+    Fisher-Yates epoch shuffling (`minibatch.h`).
+  - Pair-based STDP (`train.h`) and a graph-bound adapter (`stdp_graph.h`)
+    that updates loaded `Affine` and `Linear` node weights from recorded
+    pre/post spikes.
+- **Training IO, checkpoints, and driver (`rng.h`, `encode.h`, `data.h`,
+  `checkpoint.h`, `driver.h`):** Deterministic `splitmix64` RNG, spike encoders
+  (rate, latency, delta, random, repeat), IDX MNIST image/label loading,
+  versioned JSON checkpoints (v2 persists optional per-node SGD/Adam state for
+  bit-identical resume while still loading v1 weight-only files) plus weight
+  accessors and `nir_graph_export_summary`, and an end-to-end training driver
+  demonstrated in [examples/mnist_train.c](examples/mnist_train.c).
+
+### Known limitations
+
+- **Dynamic allocation and freestanding C11:** Only `nir_runtime_run_workspace`
+  (on its successful execution path after initialization) and `fixed_event.h`
+  are allocation-free. JSON parsing, graph loading (`nir_graph_load`), runtime
+  initialization (`nir_runtime_init`), the convenience `nir_runtime_run` API,
+  and all training modules allocate with `malloc`/`calloc` and depend on hosted
+  C11 headers (`<stdlib.h>`, `<stdio.h>`, `<math.h>`). Full freestanding-C11
+  compatibility for bare-metal MCUs is not implemented.
+- **Scalar kernels (no SIMD yet):** `Conv2d` uses portable 4×4 output tiles
+  without SIMD vectorization. On the 128×128, 2-channel, 11-class `conv_net`
+  check above, 16 timesteps took ~148 ms in C versus ~20 ms in PyTorch on the
+  same desktop machine. SIMD and target-specific kernels remain future work.
+- **Tensor and convolution constraints:** `nir_tensor_t` is batch-1 only with
+  at most 3 dimensions (`NIR_TENSOR_MAX_DIMS == 3`). `Conv1d` and `Conv2d`
+  support `groups=1` only, and `Conv1d` requires integer padding (string
+  `"same"`/`"valid"` padding is rejected).
+- **Spiking-neuron BPTT truncation:** Hard-reset `LIF`, `IF`, and `CubaLIF`
+  carry zero gradient through the reset branch, and `CubaLIF` does not
+  propagate cross-step synaptic-current gradients. Subtractive-reset `LIF`
+  propagates through the immediate reset using the configured surrogate.
+
+### Out of scope
+
+- **General Curlee/JOE graph execution:** Only the narrow, allocation-free
+  `fixed_event.h` ABI is integrated as the reference path for
+  [curlee#316](https://github.com/w4ffl35/curlee/issues/316); loading arbitrary
+  NIR graphs into JOE remains future work.
+- **Specific hardware targets:** This repository targets portable C11 first;
+  board- or MCU-specific ports belong in separate downstream scopes.
 
 ## Training
 
-The driver wires the tested units into one loop; no Python or
-torch is involved after the fixtures are committed:
+The driver wires the tested units into one loop; no Python or PyTorch is
+involved at train time:
 
 ```text
 IDX MNIST (data.h) → encode (encode.h: repeat/rate)
@@ -140,52 +163,51 @@ cmake --build build --parallel
   /tmp/mnist_tiny_checkpoint.json 20
 ```
 
-Expected output (deterministic from seed 7): initial loss
-~2.39 at 0.000 accuracy, falling to ~1.16 at 0.667 accuracy
-by epoch 20, saving a v2 checkpoint with `step 40` (2 batches
-× 20 epochs). `tests/test_driver.c` asserts the same run beats
-its initial loss by 0.5 and resumes bit-identically from the
-saved checkpoint.
+Expected output (deterministic from seed 7): initial loss ~2.39 at 0.000
+accuracy, falling to ~1.16 at 0.667 accuracy by epoch 20, saving a v2
+checkpoint with `step 40` (2 batches × 20 epochs). `tests/test_driver.c`
+asserts the same run beats its initial loss by 0.5 and resumes bit-identically
+from the saved checkpoint.
 
-Zero-Python proof: the example is a pure C binary — CI runs it
-via ctest and again with `PATH=/nonexistent` (no `python` or
-`python3` resolvable), and it still trains and saves. The only
-Python in the repo (`tools/`) regenerates fixtures; training
-and inference never invoke it.
-
-## Out of scope (for now)
-
-- General Curlee/JOE graph execution. The narrow, allocation-free event ABI is
-  integrated as the reference path for
-  [curlee#316](https://github.com/w4ffl35/curlee/issues/316); loading arbitrary
-  NIR graphs into JOE remains future work.
-- A specific hardware target. This targets portable C first; a specific
-  MCU/board port is a later, separate scope once the core runtime exists.
+The training binary has no Python dependency. CI runs `mnist_train` via `ctest`
+and again with Python removed from `PATH` (`PATH=/nonexistent` on Ubuntu, and
+only `System32`/`SystemRoot` on Windows). The Python scripts under `tools/` are
+used only to regenerate committed test fixtures (`export_fixture.py`,
+`encode_golden.py`, `make_mnist_fixture.py`) or to merge C checkpoint weights
+back into a `graph_summary` JSON (`patch_nir_weights.py`).
 
 ## Building and testing
 
+Requires CMake >= 3.20 and a C11 compiler.
+
 ```sh
 cmake -S . -B build
-cmake --build build
-cd build && ctest --output-on-failure
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
 ```
 
-CI runs the same build-and-test on Ubuntu (Debug/Release, plus an
-AddressSanitizer/UBSan pass) and on Windows with MSVC (Debug/Release).
+If you have `just` installed, `just setup`, `just build`, `just test`, and
+`just ci` wrap the same CMake/CTest workflow.
 
-`tests/fixtures/` is committed (small, hand-inspectable); regenerate it
-with `tools/export_fixture.py` (requires spikeforge on the Python path,
-e.g. a lunar-snn-style venv with `spikeforge[nir]` installed) if the
-reference interpreter's semantics ever change.
+CI runs Debug and Release builds on Ubuntu and Windows (MSVC), plus an
+AddressSanitizer/UBSan pass on Ubuntu.
+
+`tests/fixtures/` is committed and kept small for manual inspection.
+Regenerate the NIR graph/IO fixtures with `tools/export_fixture.py` (requires a
+Python environment with `spikeforge[nir]` installed on `PYTHONPATH`) if
+reference interpreter semantics change; `tools/encode_golden.py` and
+`tools/make_mnist_fixture.py` use only the Python standard library.
 
 ## Minimal example
 
 Load a `graph_summary()`-shaped NIR JSON export and run it through the
-caller-owned workspace API — every fallible call returns `0` and sets a
-caller-owned `error` message on failure (including a named "unsupported
-node kind" error for graph kinds this runtime does not implement):
+caller-owned workspace API. Every fallible call returns `0` and sets a
+caller-owned `error` message on failure (including an explicit
+`unsupported node kind` error for unimplemented node kinds):
 
 ```c
+#include <stdlib.h>
+
 #include "nir_c_runtime/graph.h"
 #include "nir_c_runtime/json.h"
 #include "nir_c_runtime/runtime.h"
@@ -197,50 +219,48 @@ nir_graph_t graph = {0};
 if (json != NULL && nir_graph_load(json, &graph, &error)) {
     nir_runtime_t rt;
     if (nir_runtime_init(&rt, &graph, &error)) {    /* schedule once */
-        /* ... bind caller-owned storage into `ws` (see runtime.h) ... */
+        /* ... bind caller-owned storage into `ws` and `out` (see runtime.h) ... */
         if (nir_runtime_run_workspace(&rt, frames, num_steps, &ws, &out, &error)) {
             /* time-averaged Output in out.data[0..out.size) */
         }
         nir_runtime_free(&rt);
     }
 }
+free(error);
 nir_graph_free(&graph);
 json_free(json);
 ```
 
-The full version with file IO and error branches is
-[docs/usage.md](docs/usage.md), including a header/API map; the worked
-training program is [examples/mnist_train.c](examples/mnist_train.c).
+See [docs/usage.md](docs/usage.md) for a fuller load-and-run example and a
+header/API map, and [examples/mnist_train.c](examples/mnist_train.c) for the
+complete C training program.
 
 ## Related projects
 
-- [spikeforge](https://github.com/Capsize-Games/spikeforge) trains spiking
+- [spikeforge](https://github.com/Capsize-Games/spikeforge): trains spiking
   networks and exports the NIR graphs this runtime executes.
-- [spikeforge-targets](https://github.com/Capsize-Games/spikeforge-targets)
+- [spikeforge-targets](https://github.com/Capsize-Games/spikeforge-targets):
   declares the quantization schemes whose int8/uint8 weights this runtime
   dequantizes at graph load.
-- [NIR](https://github.com/neuromorphs/NIR) — the Neuromorphic Intermediate
+- [NIR](https://github.com/neuromorphs/NIR): the Neuromorphic Intermediate
   Representation graph format both projects build on.
 
 ## Community
 
-- Questions and discussion:
-  [Discord](https://capsizegames.com/discord).
+- Questions and discussion: [Discord](https://capsizegames.com/discord).
 - Bug reports and feature ideas:
-  [open an issue](https://github.com/Capsize-Games/nir-c-runtime/issues) —
-  see [CONTRIBUTING.md](CONTRIBUTING.md) for setup and gates.
-- Security problems: private reporting only — see
-  [SECURITY.md](SECURITY.md).
+  [open an issue](https://github.com/Capsize-Games/nir-c-runtime/issues)
+  (see [CONTRIBUTING.md](CONTRIBUTING.md) for setup and gates).
+- Security problems: private reporting only (see [SECURITY.md](SECURITY.md)).
 
 ## Citing
 
-If nir-c-runtime is useful in your research or deployment, please cite it —
-see [CITATION.cff](CITATION.cff) (GitHub renders a "Cite this repository"
-button from it automatically). To cite the spikeforge toolkit that trains
-and exports the models this runtime executes, see
-[spikeforge's own CITATION.cff](https://github.com/Capsize-Games/spikeforge/blob/main/CITATION.cff)
-instead.
+If `nir-c-runtime` is useful in your research or deployment, please cite it
+using [CITATION.cff](CITATION.cff) (GitHub renders a "Cite this repository"
+button from it automatically). To cite the spikeforge toolkit that trains and
+exports the models this runtime executes, see
+[spikeforge's CITATION.cff](https://github.com/Capsize-Games/spikeforge/blob/main/CITATION.cff).
 
 ## License
 
-BSD-3-Clause (matching spikeforge's own license) — see [LICENSE](LICENSE).
+BSD-3-Clause (matching spikeforge). See [LICENSE](LICENSE).

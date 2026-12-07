@@ -3,7 +3,7 @@
 Thanks for your interest in improving `nir-c-runtime`. This is a thin,
 project-specific guide. Family-wide norms (conduct, security reporting,
 issue/PR shape) are shared with
-[spikeforge](https://github.com/Capsize-Games/spikeforge) — links below
+[spikeforge](https://github.com/Capsize-Games/spikeforge); links below
 point at the relevant file here or at the family text where this repo
 intentionally reuses it.
 
@@ -11,15 +11,15 @@ By participating you agree to the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Ways to contribute
 
-- **Bug reports** — open an issue with the bug template. Include the exact
+- **Bug reports:** open an issue with the bug template. Include the exact
   command, the observed output, and the expected output. For wrong-numerics
   reports, name the topology, the fixture or export used, and the max abs
   diff you saw versus the reference interpreter.
-- **Feature requests** — open an issue with the feature template. This
-  runtime covers an explicit subset of NIR node kinds (see README Scope);
-  proposals that extend that subset should name the new kind and how the
-  unsupported-node error should change.
-- **Pull requests** — small, focused changes with tests and a clear
+- **Feature requests:** open an issue with the feature template. This
+  runtime covers an explicit subset of NIR node kinds (see
+  [README.md](README.md#scope)); proposals that extend that subset should
+  name the new kind and how the unsupported-node error should change.
+- **Pull requests:** small, focused changes with tests and a clear
   rationale are the easiest to review.
 
 ## Getting set up
@@ -38,28 +38,30 @@ committed (see `AGENTS.md`).
 
 ### Regenerating fixtures (only when reference semantics change)
 
-`tests/fixtures/` is committed and hand-inspectable. It is regenerated
-with `tools/export_fixture.py`, which requires spikeforge on the Python
-path (e.g. a venv with `spikeforge[nir]` installed). Ordinary C tests
-never invoke Python — CI even re-runs the training example with no
-`python` on `PATH` as proof.
+`tests/fixtures/` is committed and kept small for manual inspection. The NIR
+graph and IO fixtures are regenerated with `tools/export_fixture.py`, which
+requires spikeforge on `PYTHONPATH` (for example, a Python environment with
+`spikeforge[nir]` installed). `tools/encode_golden.py` and
+`tools/make_mnist_fixture.py` use only the Python standard library. Ordinary
+C tests never invoke Python; CI also runs the training example with Python
+removed from `PATH`.
 
 ## The gates a change must pass
 
-CMake compiles with `-Wall -Wextra -Werror`: warnings are errors.
-CI and release automation enforces the gates — do not block changes,
-PRs, commits, or pushes on local state. Run the checks, record the
-results, and keep working:
+CMake compiles with warnings treated as errors (`-Wall -Wextra -Werror` on
+GCC/Clang and `/W3 /WX` on MSVC). CI and release automation enforce the
+gates; do not block changes, PRs, commits, or pushes on local state. Run the
+checks, record the results, and keep working:
 
 ```sh
 just ci       # setup + warning-gated build + tests
 ```
 
-CI additionally runs the full suite under AddressSanitizer + UBSan and
-the no-Python training proof (see `.github/workflows/ci.yml`). If your
-change touches graph semantics or the ABI, add a test or fixture that
-pins the behavior, and keep the bit-exact-vs-reference claims in the
-README accurate.
+CI also runs Debug and Release builds on Ubuntu and Windows (MSVC), an
+AddressSanitizer + UBSan pass on Ubuntu, and the no-Python training check on
+both platforms (see `.github/workflows/ci.yml`). If your change touches graph
+semantics or the ABI, add a test or fixture that pins the behavior, and keep
+the validation claims in [README.md](README.md) accurate.
 
 ## Branches
 
