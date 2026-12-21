@@ -330,3 +330,145 @@ void nir_stdp_free(nir_stdp_t *s) {
     free(s->post_trace);
     memset(s, 0, sizeof(*s));
 }
+
+int nir_rstdp_init(
+    nir_rstdp_t *s, size_t in_features, size_t out_features,
+    float tau_pre, float tau_post, float tau_e,
+    float a_plus, float a_minus, float lr,
+    float w_min, float w_max, char **error
+) {
+    if (error != NULL) *error = NULL;
+    if (s == NULL) {
+        set_error(error, "R-STDP output must not be null");
+        return 0;
+    }
+    memset(s, 0, sizeof(*s));
+    if (in_features == 0 || out_features == 0 ||
+        !isfinite(tau_pre) || tau_pre <= 0.0f ||
+        !isfinite(tau_post) || tau_post <= 0.0f ||
+        !isfinite(tau_e) || tau_e <= 0.0f ||
+        !isfinite(a_plus) || !isfinite(a_minus) || !isfinite(lr) ||
+        !isfinite(w_min) || !isfinite(w_max) || w_min > w_max ||
+        in_features > SIZE_MAX / out_features ||
+        in_features * out_features > SIZE_MAX / sizeof(float)) {
+        set_error(error, "invalid R-STDP parameters");
+        return 0;
+    }
+    size_t n = in_features * out_features;
+    s->weight = (float *)calloc(n, sizeof(float));
+    s->eligibility = (float *)calloc(n, sizeof(float));
+    s->pre_trace = (float *)calloc(in_features, sizeof(float));
+    s->post_trace = (float *)calloc(out_features, sizeof(float));
+    if (s->weight == NULL || s->eligibility == NULL ||
+        s->pre_trace == NULL || s->post_trace == NULL) {
+        nir_rstdp_free(s);
+        set_error(error, "out of memory");
+        return 0;
+    }
+    s->in_features = in_features;
+    s->out_features = out_features;
+    s->tau_pre = tau_pre;
+    s->tau_post = tau_post;
+    s->tau_e = tau_e;
+    s->a_plus = a_plus;
+    s->a_minus = a_minus;
+    s->lr = lr;
+    s->w_min = w_min;
+    s->w_max = w_max;
+    return 1;
+}
+
+int nir_rstdp_set_weight(nir_rstdp_t *s, const float *weight) {
+    if (s == NULL || s->weight == NULL || weight == NULL) return 0;
+    size_t n = s->in_features * s->out_features;
+    for (size_t i = 0; i < n; i++) {
+        if (!isfinite(weight[i])) return 0;
+    }
+    memcpy(s->weight, weight, n * sizeof(float));
+    return 1;
+}
+
+void nir_rstdp_reset_traces(nir_rstdp_t *s) {
+    if (s == NULL) return;
+    if (s->pre_trace != NULL) {
+        memset(s->pre_trace, 0, s->in_features * sizeof(float));
+    }
+    if (s->post_trace != NULL) {
+        memset(s->post_trace, 0, s->out_features * sizeof(float));
+    }
+    if (s->eligibility != NULL) {
+        memset(
+            s->eligibility, 0,
+            s->in_features * s->out_features * sizeof(float)
+        );
+    }
+}
+
+int nir_rstdp_step_eligibility(
+    nir_rstdp_t *s, const float *pre_spikes, const float *post_spikes
+) {
+    if (s == NULL || s->eligibility == NULL || s->pre_trace == NULL ||
+        s->post_trace == NULL || pre_spikes == NULL ||
+        post_spikes == NULL) {
+        return 0;
+    }
+    size_t in = s->in_features;
+    size_t out = s->out_features;
+    for (size_t i = 0; i < in; i++) {
+        if (!isfinite(pre_spikes[i])) return 0;
+    }
+    for (size_t o = 0; o < out; o++) {
+        if (!isfinite(post_spikes[o])) return 0;
+    }
+    float decay_pre = (float)exp(-1.0 / (double)s->tau_pre);
+    float decay_post = (float)exp(-1.0 / (double)s->tau_post);
+    float decay_e = (float)exp(-1.0 / (double)s->tau_e);
+    for (size_t i = 0; i < in; i++) s->pre_trace[i] *= decay_pre;
+    for (size_t o = 0; o < out; o++) s->post_trace[o] *= decay_post;
+    for (size_t i = 0; i < in; i++) {
+        for (size_t o = 0; o < out; o++) {
+            size_t idx = i * out + o;
+            float e = s->eligibility[idx] * decay_e +
+                s->a_plus * s->pre_trace[i] * post_spikes[o] -
+                s->a_minus * pre_spikes[i] * s->post_trace[o];
+            s->eligibility[idx] = e;
+        }
+    }
+    for (size_t i = 0; i < in; i++) s->pre_trace[i] += pre_spikes[i];
+    for (size_t o = 0; o < out; o++) s->post_trace[o] += post_spikes[o];
+    return 1;
+}
+
+int nir_rstdp_apply_reward(nir_rstdp_t *s, float modulator) {
+    if (s == NULL || s->weight == NULL || s->eligibility == NULL ||
+        !isfinite(modulator)) {
+        return 0;
+    }
+    size_t n = s->in_features * s->out_features;
+    float scale = s->lr * modulator;
+    for (size_t i = 0; i < n; i++) {
+        float w = s->weight[i] + scale * s->eligibility[i];
+        if (w < s->w_min) w = s->w_min;
+        if (w > s->w_max) w = s->w_max;
+        s->weight[i] = w;
+    }
+    return 1;
+}
+
+int nir_rstdp_step(
+    nir_rstdp_t *s, const float *pre_spikes, const float *post_spikes,
+    float modulator
+) {
+    if (!isfinite(modulator)) return 0;
+    if (!nir_rstdp_step_eligibility(s, pre_spikes, post_spikes)) return 0;
+    return nir_rstdp_apply_reward(s, modulator);
+}
+
+void nir_rstdp_free(nir_rstdp_t *s) {
+    if (s == NULL) return;
+    free(s->weight);
+    free(s->pre_trace);
+    free(s->post_trace);
+    free(s->eligibility);
+    memset(s, 0, sizeof(*s));
+}

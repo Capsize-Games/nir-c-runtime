@@ -66,4 +66,31 @@ int nir_stdp_graph_step(
  * `b` out. Safe on an already-freed or zeroed binding. */
 void nir_stdp_graph_free(nir_stdp_graph_t *b);
 
+/* Graph-bound three-factor R-STDP adapter mirroring nir_stdp_graph_t. */
+typedef struct {
+    nir_rstdp_t rstdp;
+    nir_graph_t *graph;
+    char *node;
+    float *staging;
+    size_t in_features;
+    size_t out_features;
+} nir_rstdp_graph_t;
+
+int nir_rstdp_graph_bind(
+    nir_rstdp_graph_t *b, nir_graph_t *graph, const char *node,
+    float tau_pre, float tau_post, float tau_e,
+    float a_plus, float a_minus, float lr,
+    float w_min, float w_max, char **error
+);
+int nir_rstdp_graph_step_eligibility(
+    nir_rstdp_graph_t *b, const float *pre_spikes,
+    const float *post_spikes
+);
+int nir_rstdp_graph_apply_reward(nir_rstdp_graph_t *b, float modulator);
+int nir_rstdp_graph_step(
+    nir_rstdp_graph_t *b, const float *pre_spikes,
+    const float *post_spikes, float modulator
+);
+void nir_rstdp_graph_free(nir_rstdp_graph_t *b);
+
 #endif /* NIR_C_RUNTIME_STDP_GRAPH_H */

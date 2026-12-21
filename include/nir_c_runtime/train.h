@@ -132,4 +132,43 @@ int nir_stdp_step(
 );
 void nir_stdp_free(nir_stdp_t *s);
 
+/* Three-factor reward-modulated STDP (R-STDP), matching
+ * spikeforge.memory.RSTDPSynapse. Spike timing accumulates into an
+ * exponentially decaying eligibility matrix; weights only change when
+ * nir_rstdp_apply_reward delivers a scalar modulator. */
+typedef struct {
+    size_t in_features;
+    size_t out_features;
+    float tau_pre;
+    float tau_post;
+    float tau_e;
+    float a_plus;
+    float a_minus;
+    float lr;
+    float w_min;
+    float w_max;
+    float *weight;
+    float *pre_trace;
+    float *post_trace;
+    float *eligibility;
+} nir_rstdp_t;
+
+int nir_rstdp_init(
+    nir_rstdp_t *s, size_t in_features, size_t out_features,
+    float tau_pre, float tau_post, float tau_e,
+    float a_plus, float a_minus, float lr,
+    float w_min, float w_max, char **error
+);
+int nir_rstdp_set_weight(nir_rstdp_t *s, const float *weight);
+void nir_rstdp_reset_traces(nir_rstdp_t *s);
+int nir_rstdp_step_eligibility(
+    nir_rstdp_t *s, const float *pre_spikes, const float *post_spikes
+);
+int nir_rstdp_apply_reward(nir_rstdp_t *s, float modulator);
+int nir_rstdp_step(
+    nir_rstdp_t *s, const float *pre_spikes, const float *post_spikes,
+    float modulator
+);
+void nir_rstdp_free(nir_rstdp_t *s);
+
 #endif /* NIR_C_RUNTIME_TRAIN_H */
