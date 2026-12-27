@@ -1,0 +1,7 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+
+include("${CMAKE_CURRENT_LIST_DIR}/nir_c_runtimeTargets.cmake")
+
+check_required_components(nir_c_runtime)

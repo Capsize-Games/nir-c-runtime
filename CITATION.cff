@@ -6,11 +6,22 @@ message: >-
   CITATION.cff instead.
 title: nir-c-runtime
 abstract: >-
-  A minimal, dependency-light C11 runtime for executing NIR (Neuromorphic
-  Intermediate Representation) graphs exported by spikeforge on embedded
-  and edge targets where a Python/PyTorch runtime isn't an option. Loads a
-  NIR JSON graph export and its weights and runs inference for spikeforge's
-  conv_net topology node kinds.
+  A portable C11 library for loading the supported subset of NIR
+  (Neuromorphic Intermediate Representation) graph exports and running
+  inference without Python or PyTorch, aimed at embedded and edge targets.
+  It executes all 17 NIR node kinds (Input, Output, Conv1d, Conv2d, Affine,
+  Linear, Flatten, AvgPool2d, SumPool2d, LI, LIF, IF, CubaLIF, Threshold,
+  Scale, Delay, and ReLU) and fails clearly on unsupported kinds rather
+  than silently reinterpreting them. Beyond inference, it supports BPTT
+  training through a tape and backward pass, spike-timing-dependent
+  plasticity (STDP) and reward-modulated STDP (R-STDP), and fixed_event
+  time encoding. Graphs can be loaded from spikeforge NIR JSON exports or
+  from the .nirbin binary format produced by the bundled nir2bin
+  converter, which also accepts standard HDF5 .nir files. An int8
+  quantized compute path executes per-tensor int8 and uint8 weight
+  envelopes with int32 accumulation alongside the float32 path. The
+  library builds with CMake and can be consumed through an installed
+  CMake package config or a pkg-config file.
 type: software
 authors:
   - name: "Capsize LLC"
@@ -24,3 +35,12 @@ keywords:
   - embedded systems
   - edge inference
   - C11
+  - BPTT
+  - backpropagation through time
+  - STDP
+  - R-STDP
+  - int8 quantization
+  - .nirbin
+  - fixed_event encoding
+  - CMake
+  - pkg-config

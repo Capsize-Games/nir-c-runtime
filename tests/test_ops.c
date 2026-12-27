@@ -7,7 +7,7 @@ static void test_affine(void) {
     /* y = [[1,2],[3,4]] @ [1,1] + [0,1] = [3,8] */
     float weight[4] = {1, 2, 3, 4};
     float bias[2] = {0, 1};
-    nir_affine_params_t params = {2, 2, weight, bias};
+    nir_affine_params_t params = {2, 2, weight, bias, NULL, 0, 0};
     size_t shape[1] = {2};
     nir_tensor_t input = nir_tensor_alloc(shape, 1);
     input.data[0] = 1;
@@ -78,7 +78,7 @@ static void test_conv2d_identity_kernel(void) {
      * must reproduce the input exactly. */
     float weight[1] = {1.0f};
     nir_conv2d_params_t params = {
-        1, 1, 1, 1, weight, NULL, 1, 1, 0, 0, 1, 1
+        1, 1, 1, 1, weight, NULL, 1, 1, 0, 0, 1, 1, NULL, 0, 0
     };
     size_t shape[3] = {1, 2, 2};
     nir_tensor_t input = nir_tensor_alloc(shape, 3);
@@ -129,7 +129,7 @@ static void test_flatten_preserves_data_order(void) {
 static void test_linear_has_no_bias(void) {
     /* y = [[1,2],[3,4]] @ [1,1] = [3,7] */
     float weight[4] = {1, 2, 3, 4};
-    nir_linear_params_t params = {2, 2, weight};
+    nir_linear_params_t params = {2, 2, weight, NULL, 0, 0};
     size_t shape[1] = {2};
     nir_tensor_t input = nir_tensor_alloc(shape, 1);
     input.data[0] = 1;
@@ -148,7 +148,7 @@ static void test_conv1d_matches_hand_computation(void) {
     /* x=[1,2,3,4], w=[1,0,-1], pad=1: out[i]=x[i-1]-x[i+1]. */
     float weight[3] = {1.0f, 0.0f, -1.0f};
     float bias[1] = {0.5f};
-    nir_conv1d_params_t params = {1, 1, 3, weight, bias, 1, 1, 1};
+    nir_conv1d_params_t params = {1, 1, 3, weight, bias, 1, 1, 1, NULL, 0, 0};
     size_t shape[2] = {1, 4};
     nir_tensor_t input = nir_tensor_alloc(shape, 2);
     for (size_t i = 0; i < 4; i++) input.data[i] = (float)(i + 1);
@@ -163,7 +163,7 @@ static void test_conv1d_matches_hand_computation(void) {
 
     /* Stride 2, no padding: x=[1,2,3,4], w=[1,1] -> [3,7]. */
     float stride_weight[2] = {1.0f, 1.0f};
-    nir_conv1d_params_t strided = {1, 1, 2, stride_weight, NULL, 2, 0, 1};
+    nir_conv1d_params_t strided = {1, 1, 2, stride_weight, NULL, 2, 0, 1, NULL, 0, 0};
     output = nir_op_conv1d(&strided, &input);
     CHECK(output.shape[0] == 1 && output.shape[1] == 2);
     CHECK_NEAR(output.data[0], 3.0, 1e-6);
@@ -340,7 +340,7 @@ static void test_ops_reject_malformed_shapes_and_geometry(void) {
     nir_tensor_t wrong_rank = {0};
     CHECK(nir_tensor_bind(&wrong_rank, data, 4, wrong_shape, 2));
     float weight[1] = {1};
-    nir_conv2d_params_t conv = {1, 1, 1, 1, weight, NULL, 1, 1, 0, 0, 1, 1};
+    nir_conv2d_params_t conv = {1, 1, 1, 1, weight, NULL, 1, 1, 0, 0, 1, 1, NULL, 0, 0};
     nir_tensor_t result = nir_op_conv2d(&conv, &wrong_rank);
     CHECK(result.data == NULL);
     nir_pool2d_params_t pool = {2, 2, 0, 1, 0, 0};
@@ -427,7 +427,7 @@ static void test_affine_alias_failure_preserves_tensor(void) {
     tensor.data[1] = 7;
     float weight[2] = {1, 1};
     float bias[1] = {0};
-    nir_affine_params_t params = {1, 2, weight, bias};
+    nir_affine_params_t params = {1, 2, weight, bias, NULL, 0, 0};
     CHECK(!nir_op_affine_into(&params, &tensor, &tensor));
     CHECK(tensor.ndim == 1 && tensor.shape[0] == 2 && tensor.size == 2 &&
         tensor.data[0] == 5 && tensor.data[1] == 7);

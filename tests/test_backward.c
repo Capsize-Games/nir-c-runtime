@@ -60,7 +60,7 @@ static void test_conv2d_backward_hand(void) {
     float weight[4] = {1.0f, 0.0f, 0.0f, -1.0f};
     float bias[1] = {0.5f};
     nir_conv2d_params_t params = {
-        1, 1, 2, 2, weight, bias, 1, 1, 0, 0, 1, 1
+        1, 1, 2, 2, weight, bias, 1, 1, 0, 0, 1, 1, NULL, 0, 0
     };
     float xv[9];
     for (size_t i = 0; i < 9; i++) xv[i] = (float)(i + 1);
@@ -156,7 +156,7 @@ static void check_conv2d_fd(
     fill_lcg(bias, out_ch, &seed);
     nir_conv2d_params_t params = {
         out_ch, in_ch, kh, kw, weight, bias, sh, sw, ph, pw, dh,
-        dw
+        dw, NULL, 0, 0
     };
     size_t xshape[3] = {in_ch, h, w};
     nir_tensor_t input = nir_tensor_alloc(xshape, 3);
@@ -217,7 +217,7 @@ static void test_conv1d_backward_hand(void) {
      * gy = [1,0,-1,2]. */
     float weight[3] = {1.0f, 0.0f, -1.0f};
     float bias[1] = {0.5f};
-    nir_conv1d_params_t params = {1, 1, 3, weight, bias, 1, 1, 1};
+    nir_conv1d_params_t params = {1, 1, 3, weight, bias, 1, 1, 1, NULL, 0, 0};
     float xv[4] = {1.0f, 2.0f, 3.0f, 4.0f};
     size_t xshape[2] = {1, 4};
     nir_tensor_t input = make_tensor(xv, xshape, 2);
@@ -295,7 +295,7 @@ static void test_conv1d_backward_finite_diff(void) {
     fill_lcg(weight, wc, &seed);
     fill_lcg(bias, out_ch, &seed);
     nir_conv1d_params_t params = {
-        out_ch, in_ch, k, weight, bias, 2, 1, 1
+        out_ch, in_ch, k, weight, bias, 2, 1, 1, NULL, 0, 0
     };
     size_t xshape[2] = {in_ch, len};
     nir_tensor_t input = nir_tensor_alloc(xshape, 2);
@@ -830,7 +830,7 @@ static void test_backward_rejects_bad_wiring(void) {
     float weight[1] = {1.0f};
     float bias[1] = {0.0f};
     nir_conv2d_params_t conv = {
-        1, 1, 1, 1, weight, bias, 1, 1, 0, 0, 1, 1
+        1, 1, 1, 1, weight, bias, 1, 1, 0, 0, 1, 1, NULL, 0, 0
     };
     size_t xshape[3] = {1, 2, 2};
     size_t wshape[1] = {1};

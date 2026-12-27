@@ -146,7 +146,7 @@ static void test_li_backward(void) {
 static void test_affine_backward(void) {
     float w[] = {1.0f, 2.0f, 3.0f, 4.0f};
     float b[] = {0.5f, -0.5f};
-    nir_affine_params_t params = {2, 2, w, b};
+    nir_affine_params_t params = {2, 2, w, b, NULL, 0, 0};
     float xv[] = {0.5f, -1.0f};
     float gv[] = {1.0f, -0.5f};
     nir_tensor_t input = make_vector(xv, 2);
@@ -194,7 +194,7 @@ static void test_affine_backward(void) {
 
 static void test_linear_backward(void) {
     float w[] = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f};
-    nir_linear_params_t params = {2, 3, w};
+    nir_linear_params_t params = {2, 3, w, NULL, 0, 0};
     float xv[] = {1.0f, 0.0f, -1.0f};
     float gv[] = {2.0f, -1.0f};
     nir_tensor_t input = make_vector(xv, 3);

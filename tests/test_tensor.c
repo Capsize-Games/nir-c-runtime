@@ -10,7 +10,7 @@ static void test_bound_spatial_input_runs_identity_convolution(void) {
     CHECK(nir_tensor_bind(&input, data, 6, shape, 3));
     float weight[1] = {1};
     nir_conv2d_params_t params = {
-        1, 1, 1, 1, weight, NULL, 1, 1, 0, 0, 1, 1
+        1, 1, 1, 1, weight, NULL, 1, 1, 0, 0, 1, 1, NULL, 0, 0
     };
     nir_tensor_t output = nir_op_conv2d(&params, &input);
     CHECK(output.data != NULL && output.size == 6);
