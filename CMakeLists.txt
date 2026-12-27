@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(nir_c_runtime VERSION 0.9.0 LANGUAGES C)
+project(nir_c_runtime VERSION 0.9.1 LANGUAGES C)
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)

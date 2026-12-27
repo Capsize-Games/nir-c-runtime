@@ -20,7 +20,7 @@
 #include "nir_c_runtime/runtime.h"
 #include "nir_c_runtime/tensor.h"
 
-#define NIR_BENCH_VERSION "0.9.0"
+#define NIR_BENCH_VERSION "0.9.1"
 
 /* ---- deterministic LCG (Numerical Recipes constants) ---- */
 
@@ -756,9 +756,17 @@ static const char *platform_name(void) {
 #endif
 }
 
-/* __VERSION__ as a JSON-safe string: quotes and backslashes removed. */
+/* Compiler version as a JSON-safe string: quotes and backslashes removed. */
 static void sanitized_compiler(char *out, size_t capacity) {
+#if defined(__VERSION__)
     const char *src = __VERSION__;
+#elif defined(_MSC_VER)
+    char msvc_buf[32];
+    snprintf(msvc_buf, sizeof(msvc_buf), "MSVC %d", (int)_MSC_VER);
+    const char *src = msvc_buf;
+#else
+    const char *src = "unknown";
+#endif
     size_t n = 0;
     for (size_t i = 0; src[i] != '\0' && n + 1 < capacity; i++) {
         if (src[i] == '"' || src[i] == '\\') continue;
