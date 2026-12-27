@@ -279,6 +279,90 @@ static float *parse_floats_4d(
     return out;
 }
 
+/* Collect every number in a nested JSON array, depth-first. */
+static int collect_numbers(
+    const json_value_t *value, int32_t **values, size_t *count,
+    size_t *capacity
+) {
+    if (value->type == JSON_NUMBER) {
+        if (*count == *capacity) {
+            size_t next_capacity = *capacity == 0 ? 16 : *capacity * 2;
+            int32_t *grown = (int32_t *)realloc(
+                *values, next_capacity * sizeof(int32_t)
+            );
+            if (grown == NULL) return 0;
+            *values = grown;
+            *capacity = next_capacity;
+        }
+        if (value->as.number < INT32_MIN || value->as.number > INT32_MAX) {
+            return 0;
+        }
+        (*values)[(*count)++] = (int32_t)value->as.number;
+        return 1;
+    }
+    if (value->type != JSON_ARRAY) return 0;
+    size_t length = json_array_length(value);
+    for (size_t i = 0; i < length; i++) {
+        if (!collect_numbers(
+                json_array_get(value, i), values, count, capacity
+            )) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* If `value` is a quantized envelope, materialize its int8 payload
+ * (uint8 biased by -128, zero_point shifted likewise) alongside the
+ * dequantized floats the parse_* helpers already produced. Sets
+ * *out_i8 to NULL for a plain float array. Returns 0 on a malformed
+ * envelope, a count mismatch, or an unrepresentable zero_point. */
+static int extract_quant_envelope(
+    const json_value_t *value, size_t expected, int8_t **out_i8,
+    float *out_scale, int32_t *out_zero_point
+) {
+    *out_i8 = NULL;
+    *out_scale = 1.0f;
+    *out_zero_point = 0;
+    weight_view_t view;
+    if (!weight_view(value, &view)) return 0;
+    if (!view.quantized) return 1;
+    int32_t *raw = NULL;
+    size_t count = 0;
+    size_t capacity = 0;
+    if (!collect_numbers(view.data, &raw, &count, &capacity) ||
+        count != expected) {
+        free(raw);
+        return 0;
+    }
+    int is_uint8 = view.quant_min == 0.0;
+    double zero_point = view.zero_point;
+    if (is_uint8) {
+        if (zero_point < 0.0 || zero_point > 255.0) { free(raw); return 0; }
+        zero_point -= 128.0;
+    } else if (zero_point < -128.0 || zero_point > 127.0) {
+        free(raw);
+        return 0;
+    }
+    int8_t *payload = (int8_t *)malloc((count == 0 ? 1 : count) * sizeof(int8_t));
+    if (payload == NULL) { free(raw); return 0; }
+    for (size_t i = 0; i < count; i++) {
+        int32_t q = raw[i];
+        if (is_uint8) {
+            if (q < 0 || q > 255) { free(raw); free(payload); return 0; }
+            q -= 128;
+        } else if (q < -128 || q > 127) {
+            free(raw); free(payload); return 0;
+        }
+        payload[i] = (int8_t)q;
+    }
+    free(raw);
+    *out_i8 = payload;
+    *out_scale = (float)view.scale;
+    *out_zero_point = (int32_t)zero_point;
+    return isfinite(*out_scale) && *out_scale > 0.0f;
+}
+
 static int pair_at(const json_value_t *params, const char *key, int *a, int *b) {
     const json_value_t *pair = json_object_get(params, key);
     const json_value_t *first = json_array_get(pair, 0);
@@ -308,6 +392,17 @@ static int load_conv2d(
         p->kernel_h == 0 || p->kernel_w == 0) {
         set_error(error, "Conv2d weight must be a nonempty rectangular 4D numeric array");
         return 0;
+    }
+    {
+        size_t total = p->out_channels;
+        if (!checked_product(&total, p->in_channels) ||
+            !checked_product(&total, p->kernel_h) ||
+            !checked_product(&total, p->kernel_w) ||
+            !extract_quant_envelope(weight, total, &p->weight_i8,
+                &p->weight_scale, &p->weight_zero_point)) {
+            set_error(error, "Conv2d weight quantization envelope is invalid");
+            return 0;
+        }
     }
     const json_value_t *bias = json_object_get(params, "bias");
     if (bias != NULL && bias->type != JSON_NULL) {
@@ -363,6 +458,16 @@ static int load_conv1d(
         set_error(error, "Conv1d weight must be a nonempty rectangular 3D numeric array");
         return 0;
     }
+    {
+        size_t total = p->out_channels;
+        if (!checked_product(&total, p->in_channels) ||
+            !checked_product(&total, p->kernel) ||
+            !extract_quant_envelope(weight, total, &p->weight_i8,
+                &p->weight_scale, &p->weight_zero_point)) {
+            set_error(error, "Conv1d weight quantization envelope is invalid");
+            return 0;
+        }
+    }
     const json_value_t *bias = json_object_get(params, "bias");
     if (bias != NULL && bias->type != JSON_NULL) {
         size_t bias_count = 0;
@@ -409,6 +514,15 @@ static int load_linear(
         set_error(error, "Linear weight must be a nonempty rectangular 2D numeric array");
         return 0;
     }
+    {
+        size_t total = p->out_features;
+        if (!checked_product(&total, p->in_features) ||
+            !extract_quant_envelope(weight, total, &p->weight_i8,
+                &p->weight_scale, &p->weight_zero_point)) {
+            set_error(error, "Linear weight quantization envelope is invalid");
+            return 0;
+        }
+    }
     return 1;
 }
 
@@ -421,6 +535,15 @@ static int load_affine(
     if (p->weight == NULL || p->out_features == 0 || p->in_features == 0) {
         set_error(error, "Affine weight must be a nonempty rectangular 2D numeric array");
         return 0;
+    }
+    {
+        size_t total = p->out_features;
+        if (!checked_product(&total, p->in_features) ||
+            !extract_quant_envelope(weight, total, &p->weight_i8,
+                &p->weight_scale, &p->weight_zero_point)) {
+            set_error(error, "Affine weight quantization envelope is invalid");
+            return 0;
+        }
     }
     size_t bias_count = 0;
     p->bias = parse_floats_1d(json_object_get(params, "bias"), &bias_count);
@@ -625,15 +748,19 @@ static void free_node(nir_node_t *node) {
     free(node->name);
     if (node->kind == NIR_NODE_CONV2D) {
         free(node->params.conv2d.weight);
+        free(node->params.conv2d.weight_i8);
         free(node->params.conv2d.bias);
     } else if (node->kind == NIR_NODE_CONV1D) {
         free(node->params.conv1d.weight);
+        free(node->params.conv1d.weight_i8);
         free(node->params.conv1d.bias);
     } else if (node->kind == NIR_NODE_AFFINE) {
         free(node->params.affine.weight);
+        free(node->params.affine.weight_i8);
         free(node->params.affine.bias);
     } else if (node->kind == NIR_NODE_LINEAR) {
         free(node->params.linear.weight);
+        free(node->params.linear.weight_i8);
     }
     memset(node, 0, sizeof(*node));
 }

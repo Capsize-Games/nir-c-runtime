@@ -27,6 +27,11 @@ typedef struct {
     nir_tensor_t *syn_state;
     nir_tensor_t *delay_buffer; /* buffered value, valid for Delay nodes */
     int *delay_primed;
+    /* Nonzero only while a nir_runtime_run_quantized* call is in
+     * flight: weighted nodes carrying an int8 envelope then run
+     * through quant_ops.h with a per-tensor dynamic input scale.
+     * Restored to its previous value when the call returns. */
+    int quantized;
 } nir_runtime_t;
 
 /* Caller-owned buffers for allocation-free graph execution. Every tensor
@@ -82,5 +87,28 @@ int nir_runtime_run_workspace(
 
 /* Clear temporal flags in a workspace without releasing its buffers. */
 void nir_runtime_workspace_reset(nir_runtime_workspace_t *workspace);
+
+/* Quantized variants of the two run entry points above. Nodes whose
+ * weights carry an int8 envelope (see graph.h) execute through the
+ * int32-accumulating quant_ops path with a per-tensor dynamic input
+ * scale; all other nodes run exactly as in the float path. Return
+ * values, state retention, workspace rules, and error handling are
+ * identical to the float entry points. */
+int nir_runtime_run_quantized(
+    nir_runtime_t *rt,
+    const nir_tensor_t *frames,
+    size_t num_steps,
+    nir_tensor_t *readout_out,
+    char **error
+);
+
+int nir_runtime_run_quantized_workspace(
+    nir_runtime_t *rt,
+    const nir_tensor_t *frames,
+    size_t num_steps,
+    nir_runtime_workspace_t *workspace,
+    nir_tensor_t *readout_out,
+    char **error
+);
 
 #endif /* NIR_C_RUNTIME_RUNTIME_H */

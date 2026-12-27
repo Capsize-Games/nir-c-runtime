@@ -48,7 +48,7 @@ static void test_zero_accumulate_scale(void) {
 static void test_accumulate_matches_affine_loop(void) {
     float w[] = {1.0f, 2.0f, 3.0f, 4.0f};
     float b[] = {0.5f, -0.5f};
-    nir_affine_params_t params = {2, 2, w, b};
+    nir_affine_params_t params = {2, 2, w, b, NULL, 0, 0};
     float xs[4][2] = {
         {0.5f, -0.25f}, {1.0f, 0.5f}, {-1.5f, 2.0f}, {0.125f, -1.0f},
     };

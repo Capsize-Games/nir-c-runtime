@@ -10,6 +10,7 @@
 #define NIR_C_RUNTIME_GRAPH_H
 
 #include <stddef.h>
+#include <stdint.h>
 
 #include "nir_c_runtime/json.h"
 
@@ -38,12 +39,23 @@ typedef struct {
     float *weight; /* dequantized [out][in][kernel_h][kernel_w] */
     float *bias;   /* [out_channels], NULL if the node has no bias */
     int stride_h, stride_w, padding_h, padding_w, dilation_h, dilation_w;
+    /* Quantized envelope, appended: non-NULL only when the source
+     * carried int8/uint8 weights. uint8 values are stored biased by
+     * -128 with weight_zero_point adjusted by the same -128, which
+     * preserves (q - zero_point) * scale exactly. `weight` above
+     * always holds the dequantized float copy for the float path. */
+    int8_t *weight_i8;
+    float weight_scale;
+    int32_t weight_zero_point;
 } nir_conv2d_params_t;
 
 typedef struct {
     size_t out_features, in_features;
     float *weight; /* dequantized [out_features][in_features] */
     float *bias;   /* [out_features], NULL if the node has no bias */
+    int8_t *weight_i8; /* see nir_conv2d_params_t */
+    float weight_scale;
+    int32_t weight_zero_point;
 } nir_affine_params_t;
 
 typedef struct {
@@ -59,11 +71,17 @@ typedef struct {
     float *weight; /* dequantized [out][in][kernel] */
     float *bias;   /* [out_channels], NULL if the node has no bias */
     int stride, padding, dilation;
+    int8_t *weight_i8; /* see nir_conv2d_params_t */
+    float weight_scale;
+    int32_t weight_zero_point;
 } nir_conv1d_params_t;
 
 typedef struct {
     size_t out_features, in_features;
     float *weight; /* dequantized [out_features][in_features] */
+    int8_t *weight_i8; /* see nir_conv2d_params_t */
+    float weight_scale;
+    int32_t weight_zero_point;
 } nir_linear_params_t;
 
 typedef enum {

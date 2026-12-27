@@ -4,7 +4,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <limits.h>
+
 #include "nir_c_runtime/ops.h"
+#include "nir_c_runtime/quant_ops.h"
 
 /* The message is always data: copied verbatim, never interpreted
  * as a printf format string. */
@@ -244,6 +247,121 @@ static int sum_incoming(
     return 1;
 }
 
+/* Quantized dispatch helpers. The expected-shape derivation mirrors
+ * the allocating float ops in ops.c (nir_op_conv2d/nir_op_conv1d
+ * shape pre-computation); the quant ops re-derive and validate the
+ * same shape before writing. */
+static int rt_fits_padded_long(size_t in, int padding) {
+    return padding >= 0 && (long long)padding * 2 <= LONG_MAX &&
+        in <= (size_t)(LONG_MAX - (long)((long long)padding * 2));
+}
+
+static int rt_conv_out_dim(
+    size_t in, int padding, int dilation, size_t kernel, int stride,
+    size_t *out
+) {
+    if (!rt_fits_padded_long(in, padding) || dilation <= 0 ||
+        kernel == 0 || kernel > (size_t)INT_MAX || stride <= 0) return 0;
+    long long numerator = (long long)in + 2LL * padding -
+        (long long)dilation * ((long long)kernel - 1) - 1;
+    if (numerator < 0) return 0;
+    *out = (size_t)(numerator / stride + 1);
+    return 1;
+}
+
+static const int8_t *quant_weight_i8(const nir_node_t *node) {
+    switch (node->kind) {
+        case NIR_NODE_CONV2D: return node->params.conv2d.weight_i8;
+        case NIR_NODE_AFFINE: return node->params.affine.weight_i8;
+        case NIR_NODE_CONV1D: return node->params.conv1d.weight_i8;
+        case NIR_NODE_LINEAR: return node->params.linear.weight_i8;
+        default: return NULL;
+    }
+}
+
+static int quant_expected_shape(
+    const nir_node_t *node, const nir_tensor_t *input,
+    size_t shape[3], size_t *ndim
+) {
+    if (input == NULL) return 0;
+    switch (node->kind) {
+        case NIR_NODE_AFFINE:
+            shape[0] = node->params.affine.out_features;
+            *ndim = 1;
+            return shape[0] != 0;
+        case NIR_NODE_LINEAR:
+            shape[0] = node->params.linear.out_features;
+            *ndim = 1;
+            return shape[0] != 0;
+        case NIR_NODE_CONV2D:
+            if (input->ndim != 3) return 0;
+            shape[0] = node->params.conv2d.out_channels;
+            *ndim = 3;
+            return shape[0] != 0 &&
+                rt_conv_out_dim(
+                    input->shape[1], node->params.conv2d.padding_h,
+                    node->params.conv2d.dilation_h,
+                    node->params.conv2d.kernel_h,
+                    node->params.conv2d.stride_h, &shape[1]) &&
+                rt_conv_out_dim(
+                    input->shape[2], node->params.conv2d.padding_w,
+                    node->params.conv2d.dilation_w,
+                    node->params.conv2d.kernel_w,
+                    node->params.conv2d.stride_w, &shape[2]);
+        case NIR_NODE_CONV1D:
+            if (input->ndim != 2) return 0;
+            shape[0] = node->params.conv1d.out_channels;
+            *ndim = 2;
+            return shape[0] != 0 &&
+                rt_conv_out_dim(
+                    input->shape[1], node->params.conv1d.padding,
+                    node->params.conv1d.dilation, node->params.conv1d.kernel,
+                    node->params.conv1d.stride, &shape[1]);
+        default:
+            return 0;
+    }
+}
+
+/* Run one quantized weighted node into `output` (already allocated
+ * with the expected shape, or a bound workspace slot) using a
+ * per-tensor dynamic input scale. A 0.0 scale (NULL/non-finite
+ * input) fails the node rather than falling back to float. */
+static int run_quant_node(
+    const nir_node_t *node, const nir_tensor_t *input,
+    nir_tensor_t *output
+) {
+    float input_scale = nir_quant_dynamic_input_scale(input);
+    if (input_scale == 0.0f) return 0;
+    switch (node->kind) {
+        case NIR_NODE_AFFINE: {
+            nir_quant_affine_params_t params;
+            return nir_quant_affine_params_init(
+                       &params, &node->params.affine, input_scale, 0) &&
+                nir_quant_affine_i8(&params, input, output);
+        }
+        case NIR_NODE_LINEAR: {
+            nir_quant_linear_params_t params;
+            return nir_quant_linear_params_init(
+                       &params, &node->params.linear, input_scale, 0) &&
+                nir_quant_linear_i8(&params, input, output);
+        }
+        case NIR_NODE_CONV2D: {
+            nir_quant_conv2d_params_t params;
+            return nir_quant_conv2d_params_init(
+                       &params, &node->params.conv2d, input_scale, 0) &&
+                nir_quant_conv2d_i8(&params, input, output);
+        }
+        case NIR_NODE_CONV1D: {
+            nir_quant_conv1d_params_t params;
+            return nir_quant_conv1d_params_init(
+                       &params, &node->params.conv1d, input_scale, 0) &&
+                nir_quant_conv1d_i8(&params, input, output);
+        }
+        default:
+            return 0;
+    }
+}
+
 static nir_tensor_t alloc_like(const nir_tensor_t *input) {
     if (input == NULL) {
         return (nir_tensor_t){0};
@@ -257,6 +375,22 @@ static nir_tensor_t apply_node(
     nir_runtime_t *rt,
     size_t index
 ) {
+    if (rt != NULL && rt->quantized && quant_weight_i8(node) != NULL) {
+        size_t shape[3] = {0, 0, 0};
+        size_t ndim = 0;
+        if (!quant_expected_shape(node, input, shape, &ndim)) {
+            return (nir_tensor_t){0};
+        }
+        nir_tensor_t output = nir_tensor_alloc(shape, ndim);
+        if (output.data == NULL) {
+            return output;
+        }
+        if (!run_quant_node(node, input, &output)) {
+            nir_tensor_free(&output);
+            return (nir_tensor_t){0};
+        }
+        return output;
+    }
     switch (node->kind) {
         case NIR_NODE_CONV2D:
             return nir_op_conv2d(&node->params.conv2d, input);
@@ -497,10 +631,17 @@ static int sum_incoming_workspace(
 }
 
 static int apply_node_workspace(
-    const nir_node_t *node, const nir_tensor_t *input,
+    nir_runtime_t *rt, const nir_node_t *node, const nir_tensor_t *input,
     nir_runtime_workspace_t *workspace, size_t index, char **error
 ) {
     nir_tensor_t *output = &workspace->values[index];
+    if (rt != NULL && rt->quantized && quant_weight_i8(node) != NULL) {
+        int quant_ok = run_quant_node(node, input, output);
+        if (!quant_ok) {
+            set_error(error, "workspace tensor is too small or invalid");
+        }
+        return quant_ok;
+    }
     int ok = 0;
     switch (node->kind) {
         case NIR_NODE_CONV2D:
@@ -626,7 +767,7 @@ static int run_step_workspace(
         }
         if (!sum_incoming_workspace(rt, workspace, index, error) ||
             !apply_node_workspace(
-                &graph->nodes[index], workspace->sum, workspace, index,
+                rt, &graph->nodes[index], workspace->sum, workspace, index,
                 error
             )) {
             return 0;
@@ -777,4 +918,43 @@ int nir_runtime_run_workspace(
         return 0;
     }
     return 1;
+}
+
+int nir_runtime_run_quantized(
+    nir_runtime_t *rt,
+    const nir_tensor_t *frames,
+    size_t num_steps,
+    nir_tensor_t *readout_out,
+    char **error
+) {
+    if (rt == NULL) {
+        set_error(error, "invalid runtime arguments");
+        return 0;
+    }
+    int previous = rt->quantized;
+    rt->quantized = 1;
+    int rc = nir_runtime_run(rt, frames, num_steps, readout_out, error);
+    rt->quantized = previous;
+    return rc;
+}
+
+int nir_runtime_run_quantized_workspace(
+    nir_runtime_t *rt,
+    const nir_tensor_t *frames,
+    size_t num_steps,
+    nir_runtime_workspace_t *workspace,
+    nir_tensor_t *readout_out,
+    char **error
+) {
+    if (rt == NULL) {
+        set_error(error, "invalid runtime arguments");
+        return 0;
+    }
+    int previous = rt->quantized;
+    rt->quantized = 1;
+    int rc = nir_runtime_run_workspace(
+        rt, frames, num_steps, workspace, readout_out, error
+    );
+    rt->quantized = previous;
+    return rc;
 }

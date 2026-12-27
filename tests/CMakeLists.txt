@@ -31,6 +31,17 @@ nir_add_test(test_checkpoint)
 nir_add_test(test_minibatch)
 nir_add_test(test_tape)
 nir_add_test(test_driver)
+nir_add_test(test_nirbin)
+nir_add_test(test_quant_ops)
+nir_add_test(test_conformance)
+nir_add_test(test_stateful_parity)
+
+find_program(NIR_PYTHON3 python3)
+if(NIR_PYTHON3)
+  add_test(NAME test_nir2bin
+           COMMAND ${NIR_PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/test_nir2bin.py
+           WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+endif()
 
 # OOM sweep includes src/json.c directly, so it must not link the library
 # (that would duplicate the json_* symbols); it only needs the headers.

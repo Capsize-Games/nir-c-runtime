@@ -1,0 +1,10 @@
+prefix=@CMAKE_INSTALL_PREFIX@
+exec_prefix=${prefix}
+libdir=${exec_prefix}/@CMAKE_INSTALL_LIBDIR@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+
+Name: nir_c_runtime
+Description: Portable C11 runtime for executing NIR graph exports without Python or PyTorch
+Version: @PROJECT_VERSION@
+Libs: -L${libdir} -lnir_c_runtime @NIR_PC_LIBM@
+Cflags: -I${includedir}
