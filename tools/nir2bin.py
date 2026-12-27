@@ -599,27 +599,40 @@ def load_hdf5(path):
     except Exception as exc:
         fail(f"cannot open HDF5 input \"{path}\": {exc}")
     with handle:
-        if "nodes" not in handle or not isinstance(handle["nodes"],
-                                                   h5py.Group):
-            fail("unexpected HDF5 layout: expected root group \"nodes\"")
-        nodes_group = handle["nodes"]
+        # Support both standard upstream nir.write() layout (root group
+        # "node" containing "nodes" and "edges", with "type" as a scalar
+        # dataset) and flat layout (root "nodes" and "edges" with attrs).
+        container = handle["node"] if (
+            "node" in handle and isinstance(handle["node"], h5py.Group)
+            and "nodes" in handle["node"]
+        ) else handle
+        if "nodes" not in container or not isinstance(container["nodes"],
+                                                      h5py.Group):
+            fail("unexpected HDF5 layout: expected root group \"nodes\" "
+                 "(or \"node/nodes\")")
+        nodes_group = container["nodes"]
         nodes = []
         for name in nodes_group.keys():
             subgroup = nodes_group[name]
             if not isinstance(subgroup, h5py.Group):
                 fail(f"unexpected HDF5 layout: node \"{name}\" is not a group")
             kind_value = None
-            if "type" in subgroup.attrs:
+            if "type" in subgroup and isinstance(subgroup["type"],
+                                                 h5py.Dataset):
+                kind_value = subgroup["type"][()]
+            elif "type" in subgroup.attrs:
                 kind_value = subgroup.attrs["type"]
             elif "kind" in subgroup.attrs:
                 kind_value = subgroup.attrs["kind"]
             if kind_value is None:
                 fail(f"HDF5 node \"{name}\" is missing its "
-                     "\"type\"/\"kind\" attribute")
+                     "\"type\"/\"kind\" dataset or attribute")
             kind = decode_h5_text(kind_value,
                                    f"HDF5 node \"{name}\" kind")
             params = {}
             for key in subgroup.keys():
+                if key in ("type", "kind"):
+                    continue
                 item = subgroup[key]
                 if isinstance(item, h5py.Group):
                     fail(f"unexpected HDF5 layout: parameter \"{key}\" of "
@@ -627,14 +640,24 @@ def load_hdf5(path):
                 if not isinstance(item, h5py.Dataset):
                     fail(f"unexpected HDF5 layout: parameter \"{key}\" of "
                          f"node \"{name}\" is not a dataset")
-                params[key] = item.tolist()
+                val = item[()].tolist() if hasattr(item[()], "tolist") else item[()]
+                if (
+                    kind in ("LI", "LIF", "IF", "CubaLIF", "Threshold", "Scale")
+                    and key in ("tau", "tau_mem", "tau_syn", "r", "v_leak",
+                                "v_threshold", "v_reset", "scale")
+                    and isinstance(val, list) and len(val) == 1
+                ):
+                    val = val[0]
+                params[key] = val
             nodes.append({"name": name, "kind": kind, "params": params})
-        if "edges" not in handle:
-            fail("unexpected HDF5 layout: expected root dataset \"edges\"")
-        edges_dataset = handle["edges"]
+        if "edges" not in container:
+            fail("unexpected HDF5 layout: expected dataset \"edges\"")
+        edges_dataset = container["edges"]
         if not isinstance(edges_dataset, h5py.Dataset):
             fail("unexpected HDF5 layout: \"edges\" is not a dataset")
-        raw_edges = edges_dataset.tolist()
+        raw_edges = edges_dataset[()].tolist() if hasattr(
+            edges_dataset[()], "tolist"
+        ) else edges_dataset[()]
         edges = []
         if isinstance(raw_edges, list) and len(raw_edges) == 2 and \
                 all(isinstance(item, (str, bytes)) for item in raw_edges):
